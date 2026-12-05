@@ -482,6 +482,12 @@ export const compute = (
     throw new TypeError('Invalid target')
   }
 
+  // Like scrollIntoView, a target without a layout box must not move its ancestors.
+  // A zero-size box still has a client rect and can be scrolled into view.
+  if (target.getClientRects().length === 0) {
+    return []
+  }
+
   // The viewport is the target's, also when `compute` runs in another frame's window
   let doc = target.ownerDocument
   const targetWindow = doc.defaultView
