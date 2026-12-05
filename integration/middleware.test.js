@@ -629,7 +629,7 @@ describe('selection', () => {
       await new Promise((resolve) => {
         frame.addEventListener('load', resolve)
         frame.srcdoc = `<body style="margin: 0; font: 16px/20px monospace">
-          <p id="text" style="margin: 0; width: 20ch; word-break: break-all">${'x'.repeat(20 * 5)}</p>
+          <div id="boxless" style="display: contents"><p id="text" style="margin: 0; width: 20ch; word-break: break-all">${'x'.repeat(20 * 5)}</p></div>
         </body>`
       })
       const text = frame.contentDocument.querySelector('#text')
@@ -637,17 +637,22 @@ describe('selection', () => {
       const range = frame.contentDocument.createRange()
       range.setStart(text.firstChild, 20 * 3 + 1)
       range.collapse(true)
-      const outerTop = (middleware) =>
+      const outerTop = (middleware, target = text) =>
         window
-          .computeScrollIntoView(text, { block: 'start', middleware })
+          .computeScrollIntoView(target, { block: 'start', middleware })
           .find(({ el }) => el.id === 'outer').top
       return {
         element: outerTop([]),
         caret: outerTop([window.selection(range)]),
+        boxlessCaret: outerTop(
+          [window.selection(range)],
+          frame.contentDocument.querySelector('#boxless')
+        ),
       }
     })
     // The glyph box is a pixel inside the line box on some platforms
     expect(actual.caret).toBeCloseTo(actual.element + 60, -1)
+    expect(actual.boxlessCaret).toBe(actual.caret)
   })
 })
 

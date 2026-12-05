@@ -482,9 +482,10 @@ export const compute = (
     throw new TypeError('Invalid target')
   }
 
-  // Like scrollIntoView, a target without a layout box must not move its ancestors.
+  // Without replacement geometry, a target without a layout box must not move its ancestors.
   // A zero-size box still has a client rect and can be scrolled into view.
-  if (target.getClientRects().length === 0) {
+  let targetHasBox = target.getClientRects().length > 0
+  if (!targetHasBox && middleware.length === 0) {
     return []
   }
 
@@ -580,6 +581,7 @@ export const compute = (
           // container then: https://drafts.csswg.org/css-overflow-3/#overflow-propagation
           !(frame === doc.body && isOverflowPropagated(doc))))
     let stop = false
+    let hasTargetBox = targetHasBox
     for (let index = 0; index < count; index++) {
       const result = middleware[index].fn({
         target,
@@ -599,11 +601,16 @@ export const compute = (
       })
       if (result.scrollable !== undefined) scrollable = result.scrollable
       if (result.stop) stop = true
-      if (result.rects) rects = Object.assign({}, getRects(), result.rects)
+      if (result.rects) {
+        rects = Object.assign({}, getRects(), result.rects)
+        // Selection and custom middleware can supply a box for a boxless target.
+        if (result.rects.target !== undefined) hasTargetBox = true
+      }
     }
     return {
       viewport,
-      scrollable,
+      scrollable: scrollable && hasTargetBox,
+      hasTargetBox,
       stop,
       rects: getRects,
       // How transforms scale the scroll container, once its rects are measured
@@ -736,6 +743,7 @@ export const compute = (
       targetBox = mapSides(
         (side, _start, axis) => origin[axis] + box[side] * scale[axis]
       )
+      targetHasBox = visited.hasTargetBox
       doc = owner.ownerDocument
       win = ownerWindow
       scroll = { x: win.scrollX, y: win.scrollY }

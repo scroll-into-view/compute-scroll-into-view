@@ -27,14 +27,29 @@ describe('targets without a layout box', () => {
         document.querySelector('#scroller').scrollTop = 300
         window.scrollTo(0, 100)
         const actions = window.computeScrollIntoView(target, { block: 'start' })
+        document.getSelection().removeAllRanges()
+        const middlewareActions = [
+          { name: 'noop', fn: () => ({}) },
+          {
+            name: 'spacing',
+            fn: ({ rects }) => ({
+              rects: { scrollPadding: { ...rects.scrollPadding, top: 10 } },
+            }),
+          },
+          window.selection(),
+        ].map((middleware) =>
+          window.computeScrollIntoView(target, { middleware: [middleware] })
+        )
         return {
           actions: actions.length,
+          middlewareActions: middlewareActions.map((items) => items.length),
           ...window.compareWithNative(target, { block: 'start' }),
         }
       }, hiddenMode)
       expect(result.native).toEqual({})
       expect(result.computed).toEqual(result.native)
       expect(result.actions).toBe(0)
+      expect(result.middlewareActions).toEqual([0, 0, 0])
     }
   )
 
@@ -58,4 +73,63 @@ describe('targets without a layout box', () => {
       expect(computed).toEqual(native)
     }
   )
+
+  test.each(['selection', 'custom'])(
+    '%s middleware can measure a child of a display: contents target',
+    async (kind) => {
+      const result = await page.evaluate((middlewareKind) => {
+        document.body.innerHTML = `
+          <div id="scroller" style="height: 100px; overflow: auto">
+            <div style="height: 600px"></div>
+            <span id="target" style="display: contents"><span id="text">caret</span></span>
+            <div style="height: 600px"></div>
+          </div>`
+        const target = document.querySelector('#target')
+        const text = document.querySelector('#text')
+        const scroller = document.querySelector('#scroller')
+        const range = document.createRange()
+        range.selectNodeContents(text)
+        range.collapse(false)
+        const middleware =
+          middlewareKind === 'selection'
+            ? window.selection(range)
+            : {
+                name: 'child',
+                fn: () => ({ rects: { target: text.getBoundingClientRect() } }),
+              }
+        const actions = window.computeScrollIntoView(target, {
+          block: 'end',
+          container: 'nearest',
+          middleware: [middleware],
+        })
+        for (const { el, top, left } of actions) el.scrollTo(left, top)
+        const visible = scroller.getBoundingClientRect()
+        const caret = text.getBoundingClientRect()
+        return {
+          actions: actions.length,
+          boxless: target.getClientRects().length === 0,
+          scrolled: scroller.scrollTop > 0,
+          caretVisible:
+            caret.top >= visible.top && caret.bottom <= visible.bottom,
+        }
+      }, kind)
+      expect(result.boxless).toBe(true)
+      expect(result.actions).toBe(1)
+      expect(result.scrolled).toBe(true)
+      expect(result.caretVisible).toBe(true)
+    }
+  )
+
+  test('a detached target stays a no-op without replacement geometry', async () => {
+    const actions = await page.evaluate(() => {
+      const parent = document.createElement('div')
+      parent.innerHTML = '<div id="target">detached</div>'
+      const target = parent.firstElementChild
+      return [[], [{ name: 'noop', fn: () => ({}) }]].map(
+        (middleware) =>
+          window.computeScrollIntoView(target, { middleware }).length
+      )
+    })
+    expect(actions).toEqual([0, 0])
+  })
 })
